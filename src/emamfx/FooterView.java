@@ -26,6 +26,14 @@ public class FooterView {
        private final String primaryHexColor;
        private final String secondaryHexColor;
 
+       private final Label copyright;
+       private final Label version;
+
+       private final Label email;
+       private final Label phone;
+
+       private final Label developer;
+
 
        public FooterView() {
               this(50);
@@ -87,9 +95,8 @@ public class FooterView {
 
               leftBox.setAlignment(Pos.CENTER_LEFT);
 
-              Label copyright = createLabel("© 2026 EMAM Projects - All Rights Reserved");
-
-              Label version = createLabel("Version 1.1.0");
+              copyright = createLabel("© 2026 EMAM Projects - All Rights Reserved");
+              version = createLabel("Version 1.1.0");
 
               leftBox.getChildren().addAll(
                       copyright ,
@@ -103,9 +110,8 @@ public class FooterView {
 
               centerBox.setAlignment(Pos.CENTER);
 
-              Label email = createLabel("Email: moh.ash.ham.998@gmail.com");
-
-              Label phone = createLabel("Phone: +20 155 255 1432");
+              email = createLabel("Email: moh.ash.ham.998@gmail.com");
+              phone = createLabel("Phone: +20 155 255 1432");
 
               centerBox.getChildren().addAll(
                       email ,
@@ -121,7 +127,7 @@ public class FooterView {
 
               rightBox.setAlignment(Pos.CENTER_RIGHT);
 
-              Label developer = createLabel("Developed By Eng.Mohammed Ashraf");
+              developer = createLabel("Developed By Eng.Mohammed Ashraf");
 
               Hyperlink fb = Helper.createHyperlink(
                       "" ,
@@ -181,6 +187,31 @@ public class FooterView {
               label.setFont(Font.font("System" , FontWeight.NORMAL , 13));
 
               return label;
+       }
+
+
+       public void setVersion(String v) {
+              version.setText("Version " + v);
+       }
+
+
+       public void setCopyRight(String info) {
+              copyright.setText("© " + info + " - All Rights Reserved");
+       }
+
+
+       public void setContact(String email , String phone) {
+              this.email.setText("Email: " + email);
+              this.phone.setText("Phone: " + phone);
+       }
+
+
+       public void setDeveloperName(String name) {
+              developer.setText("Developed By " + name);
+       }
+
+
+       public void setDeveloperContactIcons() {
        }
 
 }

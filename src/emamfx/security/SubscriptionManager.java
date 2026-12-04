@@ -57,23 +57,23 @@ public class SubscriptionManager {
        }
 
 
-       public String newSubscriptionKey() {
+       public static String newSubscriptionKey() {
               return newSubscriptionKey(DeviceUtils.GENERAL_DEVICE);
        }
 
 
-       public String newSubscriptionKey(long expirationTime) {
+       public static String newSubscriptionKey(long expirationTime) {
               return newSubscriptionKey(DeviceUtils.GENERAL_DEVICE , expirationTime);
        }
 
 
-       public String newSubscriptionKey(String deviceId) {
+       public static String newSubscriptionKey(String deviceId) {
               String raw = deviceId + "||" + new Date().getTime();
               return CryptoUtils.encrypt(raw);
        }
 
 
-       public String newSubscriptionKey(String deviceId , long expirationTime) {
+       public static String newSubscriptionKey(String deviceId , long expirationTime) {
               String raw = deviceId + "|" + expirationTime + "|" + new Date().getTime();
               return CryptoUtils.encrypt(raw);
        }
