@@ -1,54 +1,137 @@
-/*
- To change this license header, choose License Headers in Project Properties.
- To change this template file, choose Tools | Templates
- and open the template in the editor.
- */
 package emamfx.security;
 
-
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.net.NetworkInterface;
-import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/**
+public final class DeviceUtils {
 
- @author MOHAMMED
- */
-
-public class DeviceUtils {
-
-       public static final String GENERAL_DEVICE = "EMAM_1999";
-
-
-       public DeviceUtils() {
+       private DeviceUtils() {
        }
 
 
        public static String getDeviceId() {
-              try {
-                     List<String> macAddresses = new ArrayList<>();
+              // Priority: MachineGuid (always present) > SMBIOS UUID > Ethernet MAC
+              String guid = readMachineGuid();
+              if ( guid != null && !guid.isEmpty() ) {
+                     return normalize(guid);
+              }
+              String uuid = readSmbiosUuid();
+              if ( uuid != null && !uuid.isEmpty() && !uuid.equalsIgnoreCase("00000000-0000-0000-0000-000000000000") ) {
+                     return normalize(uuid);
+              }
+              String mac = readStableMac();
+              if ( mac != null ) {
+                     return mac;
+              }
+              throw new IllegalStateException("Cannot determine device id");
+       }
 
-                     for ( NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces()) ) {
-                            byte[] mac = ni.getHardwareAddress();
-                            if ( mac != null && mac.length > 0 ) {
-                                   StringBuilder macBuilder = new StringBuilder();
-                                   for ( byte b : mac ) {
-                                          macBuilder.append(String.format("%02X" , b));
+
+       private static String normalize(String s) {
+              return s.replaceAll("[^A-Za-z0-9]" , "").toUpperCase();
+       }
+
+       // ---------------------------------------------------------------
+       // Windows MachineGuid — present on every Windows install
+       // ---------------------------------------------------------------
+
+       private static String readMachineGuid() {
+              if ( !System.getProperty("os.name").toLowerCase().contains("win") ) {
+                     return null;
+              }
+              try {
+                     Process p = new ProcessBuilder(
+                             "reg" , "query" ,
+                             "HKLM\\SOFTWARE\\Microsoft\\Cryptography" ,
+                             "/v" , "MachineGuid")
+                             .redirectErrorStream(true)
+                             .start();
+                     try ( BufferedReader r = new BufferedReader(
+                             new InputStreamReader(p.getInputStream() , StandardCharsets.UTF_8)) ) {
+                            String line;
+                            Pattern pat = Pattern.compile("([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+                            while ( (line = r.readLine()) != null ) {
+                                   Matcher m = pat.matcher(line);
+                                   if ( m.find() ) {
+                                          return m.group(1);
                                    }
-                                   macAddresses.add(macBuilder.toString());
                             }
                      }
+                     p.waitFor();
+              } catch ( Exception ignored ) {
+              }
+              return null;
+       }
 
-                     // Sort alphabetically to ensure consistent order
-                     Collections.sort(macAddresses);
+       // ---------------------------------------------------------------
+       // SMBIOS / BIOS UUID — hardware-burned
+       // ---------------------------------------------------------------
 
-                     // Join with a separator for clarity (optional but recommended)
-                     return String.join("" , macAddresses);
+       private static String readSmbiosUuid() {
+              if ( !System.getProperty("os.name").toLowerCase().contains("win") ) {
+                     return null;
+              }
+              try {
+                     Process p = new ProcessBuilder(
+                             "powershell" , "-NoProfile" , "-Command" ,
+                             "(Get-CimInstance Win32_ComputerSystemProduct).UUID")
+                             .redirectErrorStream(true)
+                             .start();
+                     try ( BufferedReader r = new BufferedReader(
+                             new InputStreamReader(p.getInputStream() , StandardCharsets.UTF_8)) ) {
+                            String line = r.readLine();
+                            if ( line != null ) {
+                                   String t = line.trim();
+                                   if ( t.matches("[0-9a-fA-F-]{32,36}") ) {
+                                          return t;
+                                   }
+                            }
+                     }
+                     p.waitFor();
+              } catch ( Exception ignored ) {
+              }
+              return null;
+       }
 
-              } catch ( SocketException var8 ) {
-                     return GENERAL_DEVICE;
+       // ---------------------------------------------------------------
+       // Ethernet MAC — do NOT require the adapter to be "Up"
+       // ---------------------------------------------------------------
+
+       private static String readStableMac() {
+              try {
+                     List<String> macs = new ArrayList<>();
+                     for ( NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces()) ) {
+                            if ( ni.isLoopback() || ni.isVirtual() ) {
+                                   continue;
+                            }
+                            if ( !ni.getDisplayName().toLowerCase().contains("ethernet") ) {
+                                   continue;
+                            }
+                            byte[] mac = ni.getHardwareAddress();
+                            if ( mac == null || mac.length != 6 ) {
+                                   continue;
+                            }
+                            // Skip locally-administered (random) MACs
+                            if ( (mac[0] & 0x02) != 0 ) {
+                                   continue;
+                            }
+                            StringBuilder sb = new StringBuilder(12);
+                            for ( byte b : mac ) {
+                                   sb.append(String.format("%02X" , b));
+                            }
+                            macs.add(sb.toString());
+                     }
+                     Collections.sort(macs);
+                     return macs.isEmpty() ? null : macs.get(0);
+              } catch ( Exception e ) {
+                     return null;
               }
        }
 

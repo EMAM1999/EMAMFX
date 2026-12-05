@@ -1,43 +1,40 @@
-/*
- To change this license header, choose License Headers in Project Properties.
- To change this template file, choose Tools | Templates
- and open the template in the editor.
- */
 package emamfx.security.db;
 
 import databasemanager.generic.BaseEntity;
 import databasemanager.generic.annotations.DbField;
 import databasemanager.generic.annotations.DbTable;
-import emamfx.security.DeviceUtils;
-import java.util.Date;
 
-/**
-
- @author MOHAMMED
- */
 @DbTable(name = "subscription")
 public class Subscription extends BaseEntity {
 
-       @DbField(columnName = "device_id" , nullable = false , defaultValue = DeviceUtils.GENERAL_DEVICE)
+       @DbField(columnName = "device_id" , nullable = false)
        public String deviceId;
+
        @DbField(columnName = "timestamp")
        public Long timestamp;
+
        @DbField(columnName = "time_left" , defaultValue = "1440")
        public Long timeLeft;
 
+       @DbField(columnName = "nonce")
+       public String nonce;
+
+       @DbField(columnName = "row_sig")
+       public String rowSig;
+
 
        public Subscription() {
-              timestamp = new Date().getTime();
-              timeLeft = (long) (24 * 60);
+              timestamp = System.currentTimeMillis();
+              timeLeft = 24L * 60;
        }
 
 
-       public Subscription(String deviceId  , Long timeLeft, Long timestamp) {
+       public Subscription(String deviceId , Long timeLeft , Long timestamp , String nonce) {
               this.deviceId = deviceId;
               this.timeLeft = timeLeft;
               this.timestamp = timestamp;
+              this.nonce = nonce;
        }
-
 
 
        @Override
@@ -47,17 +44,29 @@ public class Subscription extends BaseEntity {
 
        @Override
        public String getValidationErrors() {
+              if ( deviceId == null || deviceId.isEmpty() ) {
+                     return "deviceId required";
+              }
+              if ( timestamp == null ) {
+                     return "timestamp required";
+              }
+              if ( nonce == null || nonce.isEmpty() ) {
+                     return "nonce required";
+              }
               return null;
        }
 
 
        public boolean isExpired() {
-              return timeLeft <= 0;
+              return timeLeft == null || timeLeft <= 0;
        }
 
 
-       public void minusTime(int i) {
-              timeLeft--;
+       public void minusTime(int minutes) {
+              if ( timeLeft == null ) {
+                     return;
+              }
+              timeLeft = Math.max(0L , timeLeft - minutes);
        }
 
 }

@@ -1,13 +1,8 @@
-/*
- To change this license header, choose License Headers in Project Properties.
- To change this template file, choose Tools | Templates
- and open the template in the editor.
- */
 package emamfx.security;
 
 import databasemanager.exceptions.ConnectionException;
 import emamfx.security.db.Subscription;
-import java.util.Date;
+
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -20,23 +15,18 @@ import javafx.scene.layout.VBox;
 import java.util.Timer;
 import java.util.TimerTask;
 
-/**
-
- @author MOHAMMED
- */
 public class SecurePage extends StackPane {
 
+       private static final long TICK_MS = 60_000L;
+       // Ket life_time
+       private static final long KEY_MAX_AGE_MS = 24L * 60 * 60 * 1000;
+
        private final Node content;
-
        private final VBox secureOverlay = new VBox(20);
-
-       private final PasswordField keyField
-               = new PasswordField();
-
-       private final Label errorLabel
-               = new Label();
-
-       private final Timer timer = new Timer(true);
+       private final PasswordField keyField = new PasswordField();
+       private final Label errorLabel = new Label();
+       private final Timer timer = new Timer("emam-secure-page" , true);
+       private volatile boolean disposed = false;
 
 
        public SecurePage(Node content) throws ConnectionException {
@@ -45,130 +35,115 @@ public class SecurePage extends StackPane {
               startBackgroundValidation();
        }
 
-       // =====================================================
-       // Initialization
-       // =====================================================
+       // ------------------------------------------------------------------
+       // UI
+       // ------------------------------------------------------------------
 
        private void initialize() throws ConnectionException {
 
               getChildren().add(content);
 
               secureOverlay.setAlignment(Pos.CENTER);
-
-              secureOverlay.setStyle(
-                      "-fx-background-color: #123f;"
-                      + "-fx-padding: 50;"
-              );
+              secureOverlay.setStyle("-fx-background-color: #123f; -fx-padding: 50;");
 
               Label lock = new Label("🔒");
-              lock.setStyle(
-                      "-fx-font-size: 80px;"
-                      + "-fx-text-fill: #aaa;"
-                      + "-fx-font-weight: bold;"
-              );
+              lock.setStyle("-fx-font-size: 80px; -fx-text-fill: #aaa; -fx-font-weight: bold;");
 
               Label title = new Label("Your subscription is over");
-
-              title.setStyle(
-                      "-fx-font-size: 26px;"
-                      + "-fx-text-fill: white;"
-                      + "-fx-font-weight: bold;"
-              );
+              title.setStyle("-fx-font-size: 26px; -fx-text-fill: white; -fx-font-weight: bold;");
 
               keyField.setPromptText("Enter new subscription key");
               keyField.setMaxWidth(300);
 
               Button activateButton = new Button("Activate");
-              activateButton.setOnAction(e -> {
-                     try {
-                            activate();
-                     } catch ( ConnectionException ex ) {
-                     }
-              });
+              activateButton.setOnAction(e -> activate());
 
               errorLabel.setStyle("-fx-text-fill: red;");
 
-              secureOverlay.getChildren().addAll(
-                      lock ,
-                      title ,
-                      keyField ,
-                      activateButton ,
-                      errorLabel
-              );
+              secureOverlay.getChildren().addAll(lock , title , keyField , activateButton , errorLabel);
 
               validateSubscription();
        }
 
-       // =====================================================
+
+       // ------------------------------------------------------------------
        // Activation
-       // =====================================================
+       // ------------------------------------------------------------------
+       private void activate() {
+              errorLabel.setText("");
+              String raw = keyField.getText();
+              keyField.clear();
 
-       private void activate() throws ConnectionException {
+              if ( raw == null || raw.isEmpty() ) {
+                     errorLabel.setText("Enter a key");
+                     return;
+              }
+
               try {
+                     CryptoUtils.DecodedKey k = CryptoUtils.decode(raw);
 
-                     String encrypted = keyField.getText();
-                     keyField.clear();
-                     String decrypted
-                             = CryptoUtils.decrypt(encrypted);
-
-                     String[] parts = decrypted.split("\\|");
-
-                     String deviceId = parts[0];
-                     System.out.println("decrypted");
-                     System.out.println(decrypted);
-                     System.out.println("==========");
-                     Long minutes = null;
+                     String current;
                      try {
-                            minutes = Long.parseLong(parts[1]);
-                     } catch ( NumberFormatException e ) {
-                     }
-                     long timestamp = Long.parseLong(parts[2]);
-
-                     String currentDevice = DeviceUtils.getDeviceId();
-                     if ( !(deviceId.equals(DeviceUtils.GENERAL_DEVICE)
-                             || deviceId.equals(currentDevice)) ) {
-                            errorLabel.setText("Invalid device subscription");
-                            return;
-                     }
-                     // Check if the subscription exists in database
-                     Subscription subscription = new Subscription(deviceId , minutes , timestamp);
-                     if ( SubscriptionManager.getInstance().subscriptionService.isExist(subscription) ) {
-                            errorLabel.setText("Invalid old subscription");
-                            return;
-                     }
-                     long lifeTime = deviceId.equals(DeviceUtils.GENERAL_DEVICE) ? 43200 : 60;
-                     // Check if the subscription is expired (life-time = 1 hour)
-                     if ( (new Date().getTime() - timestamp) / 1000 > (lifeTime * 60) ) {
-                            errorLabel.setText("Invalid expired subscription");
+                            current = DeviceUtils.getDeviceId();
+                     } catch ( IllegalStateException e ) {
+                            errorLabel.setText("Cannot identify this device");
                             return;
                      }
 
-                     SubscriptionManager.getInstance().saveSubscription(subscription);
+                     if ( !k.deviceId.equals(current) ) {
+                            errorLabel.setText("This key was issued for another device");
+                            return;
+                     }
 
+                     if ( SubscriptionManager.getInstance().subscriptionService
+                             .existsNonce(k.deviceId , k.nonce) ) {
+                            errorLabel.setText("Key already used");
+                            return;
+                     }
+
+                     long age = System.currentTimeMillis() - k.issuedAtMillis;
+                     if ( age < 0 || age > KEY_MAX_AGE_MS ) {
+                            errorLabel.setText("Key expired");
+                            return;
+                     }
+
+                     if ( k.minutes <= 0 || k.minutes > 10L * 365 * 24 * 60 ) {
+                            errorLabel.setText("Invalid key");
+                            return;
+                     }
+
+                     Subscription sub = new Subscription(
+                             k.deviceId ,
+                             k.minutes ,
+                             System.currentTimeMillis() ,
+                             k.nonce);
+
+                     SubscriptionManager.getInstance().saveSubscription(sub);
                      validateSubscription();
 
-              } catch ( NumberFormatException ex ) {
-                     errorLabel.setText("Invalid subscription key");
+              } catch ( CryptoUtils.InvalidKeyException e ) {
+                     errorLabel.setText("Invalid key");
+              } catch ( ConnectionException e ) {
+                     errorLabel.setText("Activation failed (database)");
+              } catch ( RuntimeException e ) {
+                     errorLabel.setText("Activation failed");
               }
        }
 
-
-       // =====================================================
+       // ------------------------------------------------------------------
        // Validation
-       // =====================================================
-       private Subscription validateSubscription() throws ConnectionException {
-              Subscription data
-                      = SubscriptionManager.getInstance().loadSubscription();
+       // ------------------------------------------------------------------
 
+       private Subscription validateSubscription() throws ConnectionException {
+              Subscription data = SubscriptionManager.getInstance().loadSubscription();
               boolean valid = false;
 
-              if ( data != null ) {
-                     valid = !data.isExpired()
-                             && (data.deviceId.equals(
-                                     DeviceUtils.getDeviceId()
-                             ) || data.deviceId.equals(
-                             DeviceUtils.GENERAL_DEVICE
-                     ));
+              if ( data != null && !data.isExpired() ) {
+                     try {
+                            valid = data.deviceId.equals(DeviceUtils.getDeviceId());
+                     } catch ( IllegalStateException ignored ) {
+                            valid = false;
+                     }
               }
 
               if ( valid ) {
@@ -179,35 +154,42 @@ public class SecurePage extends StackPane {
               return valid ? data : null;
        }
 
+       // ------------------------------------------------------------------
+       // Background monitoring
+       // ------------------------------------------------------------------
 
-       // =====================================================
-       // Background Monitoring
-       // =====================================================
        private void startBackgroundValidation() {
-              timer.scheduleAtFixedRate(
-                      new TimerTask() {
+              timer.scheduleAtFixedRate(new TimerTask() {
                      @Override
                      public void run() {
-
-                            Platform.runLater(() -> {
-                                   try {
-                                          Subscription data = validateSubscription();
-
-                                          if ( data == null ) {
-                                                 return;
-                                          }
-                                          data.minusTime(1);
-                                          SubscriptionManager.getInstance().saveSubscription(data);
-
-                                   } catch ( ConnectionException ex ) {
-                                   }
+                            if ( disposed ) {
+                                   return;
                             }
-                            );
+                            Platform.runLater(SecurePage.this::tick);
                      }
-              } ,
-                      0 ,
-                      60000
-              );
+              } , 0L , TICK_MS);
+       }
+
+
+       private void tick() {
+              if ( disposed ) {
+                     return;
+              }
+              try {
+                     Subscription data = SubscriptionManager.getInstance().loadSubscription();
+                     if ( data == null ) {
+                            showSecureOverlay();
+                            return;
+                     }
+                     if ( data.isExpired() ) {
+                            showSecureOverlay();
+                            return;
+                     }
+                     data.minusTime(1);
+                     SubscriptionManager.getInstance().saveSubscription(data);
+              } catch ( ConnectionException | RuntimeException ignored ) {
+                     // Transient DB issue; leave the overlay state unchanged.
+              }
        }
 
 
@@ -215,6 +197,12 @@ public class SecurePage extends StackPane {
               if ( !getChildren().contains(secureOverlay) ) {
                      getChildren().add(secureOverlay);
               }
+       }
+
+
+       public void dispose() {
+              disposed = true;
+              timer.cancel();
        }
 
 

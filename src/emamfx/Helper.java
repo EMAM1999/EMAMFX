@@ -28,10 +28,8 @@ public class Helper {
        public static File chooseFile(Window window) {
               FileChooser chooser = new FileChooser();
               chooser.setTitle("Choose File");
-              chooser.getExtensionFilters().addAll(
-                      new FileChooser.ExtensionFilter(
-                              "Files" , "*.*")
-              );
+              chooser.getExtensionFilters()
+                      .addAll(new FileChooser.ExtensionFilter("Files" , "*.*"));
 
               return chooser.showOpenDialog(window);
        }
